@@ -7,6 +7,19 @@ For V2, run `python scripts/validate_v2.py` and
 `docs/V2_VALIDATION.md` and `docs/V2_PORTABLE_VALIDATION.md`. V1 hardware reports
 do not satisfy the V2 clean-Windows, provider, CDI-integrity or physical launch gates.
 
+On Windows, `validate_v2.py` runs its real-window pass (native Qt at the system
+DPI) inside Windows Sandbox when it is available, at the same time as the
+offscreen passes, so test windows do not appear on the desktop or take the
+keyboard. Only one Windows Sandbox can run at a time: close any open Sandbox
+first. The guest reuses this computer's Python environment, mapped read-only,
+and switches Smart App Control off inside the disposable Sandbox only, because it
+would block the unsigned numpy and Pillow modules. The guest uses the host DPI, but Windows Sandbox picks its own desktop size
+(about 80% of the monitor), so window-fit checks run against a smaller screen.
+Use `--no-sandbox` to run that pass on the local desktop as before, and
+`--sandbox` to require the Sandbox. The Sandbox window may still take the focus
+or show for a few seconds while it starts; afterwards it stays minimized, and
+the script closes it when the pass ends.
+
 - Confirm the repository is clean: `git status --short`.
 - Confirm no credentials, ROMs, BIOS files, SD backups, logs or cache files are staged.
 - Run unit tests: `py -m pytest`.
@@ -40,6 +53,37 @@ The script validates:
 For V2 clean-Windows and hardware acceptance, follow
 [the external acceptance protocol](V2_EXTERNAL_ACCEPTANCE.md) and record actual
 results separately from local tests.
+
+## Clean Windows smoke test (Windows Sandbox)
+
+```powershell
+python scripts/test_portable_sandbox.py dist\OpenMenuGDEMUManager-<version>-portable-windows.zip
+```
+
+The script checks the ZIP against its `.sha256.txt` file, then opens a fresh
+Windows Sandbox without Python or previous app data. Networking is on, as for a
+normal user (`--no-network` for an offline run). Inside the Sandbox it:
+
+- extracts the ZIP into a folder whose path has spaces and non-ASCII characters;
+- checks the required files;
+- runs `OpenMenuGDEMUManager.exe --self-test` and requires the expected report
+  (startup and icons true, no errors, no SD scan, no network request);
+- starts the app normally, waits for its window and keeps a screenshot of the
+  first start;
+- closes the app and confirms that the portable `data/` folder was created.
+
+Results are written to `build/portable-sandbox/out/`: `result.json`,
+`self-test-report.json` and `first-start.png`. Review the screenshot and record
+the result in `docs/V2_PORTABLE_VALIDATION.md`.
+
+Windows Sandbox enforces Smart App Control, as a new Windows 11 installation can.
+An unsigned file without reputation can be blocked there; the script lists the
+blocked files. Record a block as a release finding, not as a test-harness
+failure. Then run again with `--disable-smart-app-control` (only inside the
+Sandbox) to check the rest of the smoke test. This automated smoke test covers
+steps 1, 2 and 4 of the clean-Windows protocol, plus first start. The manual
+steps of that protocol (languages, display scaling, screens and providers)
+remain separate.
 
 ## Manual checks
 

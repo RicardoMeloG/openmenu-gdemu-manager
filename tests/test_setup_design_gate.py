@@ -135,7 +135,7 @@ def test_visual_resource_bytes_invalidate_source_digest(tmp_path, monkeypatch):
     monkeypatch.setattr(validator, "ROOT", tmp_path)
     monkeypatch.setattr(validator, "__file__", str(tmp_path / "scripts/validate_v2.py"))
     for relative in ["pyproject.toml", "scripts/validate_v2.py", "scripts/check_setup_design.py",
-                     "docs/design/setup-direction.json", "docs/design/SETUP_DESIGN_DIRECTION.md"]:
+                     "scripts/windows_sandbox.py", "scripts/windows_sandbox_guest.py", "docs/design/setup-direction.json", "docs/design/SETUP_DESIGN_DIRECTION.md"]:
         file = tmp_path / relative
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(b"fixture")
