@@ -5,6 +5,11 @@ name: Release build
 # the same build, tests and attestation on any branch without creating a release.
 on:
   push:
+    # TEMPORARY: GitHub only accepts workflow_dispatch once this file is on the
+    # default branch, so the first rehearsals run on pushes to this branch.
+    # Remove this branch filter before the PR to develop.
+    branches:
+      - 'ci/release-build'
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'

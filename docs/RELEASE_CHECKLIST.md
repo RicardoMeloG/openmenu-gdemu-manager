@@ -82,13 +82,18 @@ and Dreamcast/GDEMU launch.
 
 ### Rehearse without a release
 
-Push the branch, then run the workflow by hand (Actions > Release build > Run
-workflow, choosing the branch) or:
+Run the workflow by hand (Actions > Release build > Run workflow, choosing the
+branch) or:
 
 ```powershell
-gh workflow run release.yml --ref ci/release-build -f label=rehearsal-1
+gh workflow run release.yml --ref develop -f label=rehearsal-1
 gh run watch
 ```
+
+GitHub accepts a manual run only once `release.yml` exists on the default branch
+(`main`); before that the API answers `workflow release.yml not found on the
+default branch`. The first rehearsals therefore ran on pushes to
+`ci/release-build` through a temporary branch filter, removed before the PR.
 
 A manual run builds, tests and attests the ZIP (named after the label) but never
 creates a release. Download its artifacts (`portable`, `executable-evidence`,
