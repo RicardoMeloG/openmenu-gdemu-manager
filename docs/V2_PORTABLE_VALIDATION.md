@@ -95,3 +95,41 @@ an illustrative SVG, preserving original storage/copy/upgrade services. Real cop
 progress counts files; there is no invented byte progress, ETA or unsafe cancellation.
 Independent source/visual review and full/DPI regression results are recorded separately.
 Clean Windows VM and physical SD/Dreamcast launch gates remain pending.
+
+## Clean-Windows smoke test in Windows Sandbox (2026-11-28)
+
+Tool: `python scripts/test_portable_sandbox.py <zip>` (see
+[the release checklist](RELEASE_CHECKLIST.md)). Guest: Windows Sandbox, Windows 11
+Enterprise 10.0.26100, no Python or app data, host DPI (250%), desktop
+4064x1631 px, networking on. Archive tested: the local preview build
+`OpenMenuGDEMUManager-2.0.0-dev7-ficha-portable-windows.zip`.
+
+SHA256: `5aef4f4aba6090e9d7b2a7ef45fee207408c530d3aaec97b995bc6b9421fd502`
+(matches its `.sha256.txt`).
+
+Executable SHA256: `18624b0a8d1a76ed157001e509791739bff00d5b7ee7c3c94fb2f9abea6344b3`
+(479 ZIP entries).
+
+| Case | Result |
+| --- | --- |
+| Smart App Control on (Sandbox default, enforced) | **FAIL**: App Control blocked `OpenMenuGDEMUManager.exe` before it started. |
+| Smart App Control off in the guest (`--disable-smart-app-control`) | **PASS** |
+
+With Smart App Control off, the ZIP extracted into a Desktop folder whose path
+has spaces and non-ASCII characters, and every required file was present. The
+`--self-test` exited with code 0 and reported version 2.0.0.dev7, startup and
+icons true, no errors, `sd_scanned` false and `network_requested` false. A normal
+start showed the first-run *Choose language* window, and the portable `data/`
+folder was created (settings file and session log). The screenshot was reviewed.
+`CloseMainWindow` did not end the process within 15 s while that first-run
+dialog was open, so the script ended it.
+
+Finding for the release: an unsigned portable without reputation is blocked on
+Windows 11 installations where Smart App Control is on. Smart App Control offers
+no per-file exception, so affected users would have to turn the feature off.
+Possible responses are code signing or a documented explanation. The decision is
+pending.
+
+This Sandbox run is automated local evidence for steps 1, 2 and 4 of the
+clean-Windows protocol and the first start; it is not the full manual
+clean-Windows acceptance or the physical SD/Dreamcast gate, which remain pending.
