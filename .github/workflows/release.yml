@@ -90,7 +90,8 @@ jobs:
           QT_QPA_PLATFORM: windows
           LOCALAPPDATA: ${{ runner.temp }}\localappdata
           USERPROFILE: ${{ runner.temp }}\profile
-          OPENMENU_V2_CAPTURE_DIR: ${{ runner.temp }}\visual-windows
+          # The tests record capture paths relative to the repository, so they must stay inside it.
+          OPENMENU_V2_CAPTURE_DIR: ${{ github.workspace }}\build\v2-validation\visual-windows-ci
         run: >-
           python -m pytest tests/test_v2_workflows.py tests/test_v2_dialogs.py tests/test_v2_preparation.py
           -q -p no:cacheprovider --disable-warnings --junitxml="${{ runner.temp }}\junit-windows.xml"
@@ -101,7 +102,7 @@ jobs:
           name: ui-windows
           path: |
             ${{ runner.temp }}\junit-windows.xml
-            ${{ runner.temp }}\visual-windows
+            build/v2-validation/visual-windows-ci
           if-no-files-found: warn
           retention-days: 30
 
