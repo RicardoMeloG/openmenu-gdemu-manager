@@ -22,7 +22,7 @@ the script closes it when the pass ends.
 
 - Confirm the repository is clean: `git status --short`.
 - Confirm no credentials, ROMs, BIOS files, SD backups, logs or cache files are staged.
-- Run unit tests: `py -m pytest`.
+- Run unit tests: `py -m pytest` (the release workflow runs them again on GitHub).
 - For import/storage/copy/setup/slot/menu changes, satisfy `docs/VALIDATION_GAME_LAUNCH.md`, including incomplete-source rejection before SD mutations, destination-image validation, and `GDEMU.ini` preservation/reporting.
 - Confirm the app version and build version match the intended tag.
 - Confirm `THIRD_PARTY_NOTICES.md` still covers bundled tools and assets.
@@ -34,27 +34,128 @@ py -m pytest -m integration
 Remove-Item Env:\OPENMENU_RUN_INTEGRATION
 ```
 
-## Build and smoke test
+## Official build (GitHub Actions)
+
+The published ZIP is built by GitHub, not on a personal PC:
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) runs on a
+fresh `windows-latest` virtual machine and attaches a signed build provenance
+attestation, so anyone can check which repository, workflow and commit produced
+the file.
+
+| Job | Runner | What it proves |
+| --- | --- | --- |
+| `tests` | Windows | Full pytest suite with the offscreen Qt backend (JUnit report kept as an artifact). |
+| `ui-windows` | Windows | V2 UI flows (`test_v2_workflows.py`, `test_v2_dialogs.py`, `test_v2_preparation.py`) on the real Windows Qt backend; screenshots kept as an artifact. |
+| `build` | Windows | `scripts/test_release.ps1 -SkipTests`: portable build, ZIP contents and SHA256, then the executable checks below on a fresh extraction of the ZIP. |
+| `attest` | Ubuntu | Re-checks the ZIP against its SHA256 file and runs `actions/attest-build-provenance` on it. Only this job has `id-token: write` and `attestations: write`. |
+| `draft-release` | Ubuntu | Tags only. Requires the tagged commit on `main` (or `develop` for a beta), writes the notes with `scripts/release_notes.py` and creates a **draft** release with the ZIP and `.sha256.txt`. Only this job has `contents: write`. |
+
+Executable checks (`build` job, also run by a local `test_release.ps1`), on the
+`OpenMenuGDEMUManager.exe` extracted from the final ZIP:
+
+1. Normal start: the window stays open and creates the portable `data/` folder.
+2. `--self-test report.json`: V2 window and icons, no errors, no SD scan, no
+   network. On a release tag, the reported version must equal the tag
+   (`v2.0.0` requires version `2.0.0` in `pyproject.toml` and `_metadata.py`).
+3. `--flow-test <empty folder>`: the real V2 window and services, on generated
+   discs, in a temporary folder that stands in for the SD. It prepares the empty
+   folder with the OpenMenu base, imports a GDI and a CDI through the import
+   dialog (a truncated GDI must be rejected), chooses a cover, saves, and then
+   checks: copied images identical to their sources, `OPENMENU.INI` names and
+   product IDs inside the rebuilt menu `01`, the cover in `BOX.DAT` and
+   `ICON.DAT`, `GDEMU.ini` unchanged byte for byte and still valid, a completed
+   transaction journal and the menu backup. Sockets are blocked during the run
+   and modal dialogs are recorded; the test fails on any network attempt or
+   unexpected dialog. Runtime data stays inside the work folder, which must be
+   new or empty. Report: `<folder>/flow-test-report.json`.
+
+The GitHub runner is a clean, disposable Windows VM, so the `build` job is the
+clean-Windows smoke test for the automated checks above; Windows Sandbox is not
+needed there. It does not replace the manual steps of the
+[external acceptance protocol](V2_EXTERNAL_ACCEPTANCE.md) (languages, display
+scaling, providers) or the hardware checks: the generated discs do not boot.
+
+Not covered on the runner: Smart App Control (the runner does not enforce it,
+unlike a new Windows 11 installation or Windows Sandbox), real SD cards and FAT32
+removable drives (the stand-in SD is a folder on a fixed disk), online providers,
+and Dreamcast/GDEMU launch.
+
+### Rehearse without a release
+
+Push the branch, then run the workflow by hand (Actions > Release build > Run
+workflow, choosing the branch) or:
 
 ```powershell
-.\scripts\test_release.ps1 -Version 0.2.0-beta.4
+gh workflow run release.yml --ref ci/release-build -f label=rehearsal-1
+gh run watch
 ```
 
-The script validates:
+A manual run builds, tests and attests the ZIP (named after the label) but never
+creates a release. Download its artifacts (`portable`, `executable-evidence`,
+`ui-windows`, `junit-offscreen`) from the run page. Its attestation is real and
+names the branch, so check the source ref when verifying a release.
+
+### Release
+
+```powershell
+git tag -a v2.0.0 -m "chore(release): v2.0.0"
+git push origin v2.0.0
+```
+
+The tag must match the app version. Put hand-written notes in
+`docs/RELEASE_NOTES_<tag>.md` before tagging; the workflow places them first and
+adds the SHA256, the verification commands and the unsigned-executable notice.
+Review the draft on GitHub and publish it by hand. The workflow never publishes.
+
+### Verify a downloaded build
+
+```powershell
+Get-FileHash .\OpenMenuGDEMUManager-2.0.0-portable-windows.zip -Algorithm SHA256
+gh attestation verify .\OpenMenuGDEMUManager-2.0.0-portable-windows.zip --repo RicardoMeloG/openmenu-gdemu-manager
+```
+
+The hash must equal the `.sha256.txt` asset and the release notes. To require the
+build to come from the release tag and workflow, add
+`--source-ref refs/tags/v2.0.0 --signer-workflow RicardoMeloG/openmenu-gdemu-manager/.github/workflows/release.yml`.
+
+### Signing
+
+`OpenMenuGDEMUManager.exe` has **no Authenticode signature** in this version. The
+provenance attestation proves where the ZIP was built; it is not a code signature
+and Windows does not read it. SmartScreen can warn on first start (More info >
+Run anyway). Smart App Control can block the executable outright and offers no
+per-app exception; the only way to open it is turning Smart App Control off,
+which lowers protection for every app and on some Windows versions cannot be
+undone without reinstalling Windows. The release notes state this in English and
+Spanish (`scripts/release_notes.py`).
+
+## Local build and smoke test
+
+```powershell
+.\scripts\test_release.ps1 -Version 2.0.0
+```
+
+The same script the `build` job uses. Locally it also runs pytest first
+(`-SkipTests` skips it; `-PythonExecutable` chooses the interpreter). It validates:
 
 - unit tests;
-- portable ZIP creation;
-- required ZIP files;
-- absence of `Run-Portable.cmd`;
-- executable startup;
-- portable `data/` folder creation;
-- SHA256 file generation.
+- portable ZIP creation and its SHA256 file;
+- required ZIP files, and no `Run-Portable.cmd`, `data/` or `local-artifacts/`;
+- on a fresh extraction of the ZIP: normal start and portable `data/` folder
+  creation, `--self-test`, version match for a release label, and `--flow-test`.
+
+Reports go to `dist/release-evidence-<version>/`. The flow test opens the V2
+window briefly. A local build is for testing; publish only the GitHub build.
 
 For V2 clean-Windows and hardware acceptance, follow
 [the external acceptance protocol](V2_EXTERNAL_ACCEPTANCE.md) and record actual
 results separately from local tests.
 
 ## Clean Windows smoke test (Windows Sandbox)
+
+Run it on the GitHub-built ZIP (from the run's `portable` artifact or the draft
+release). It is the automated check that sees Smart App Control, which the
+GitHub runner does not enforce.
 
 ```powershell
 python scripts/test_portable_sandbox.py dist\OpenMenuGDEMUManager-<version>-portable-windows.zip
@@ -116,17 +217,18 @@ remain separate.
 
 ## GitHub release
 
-- Tag format: `vX.Y.Z` or `vX.Y.Z-beta.N`.
-- Attach the portable ZIP.
-- Attach the `.sha256.txt` file.
-- Mark beta builds as prerelease.
-- Mention that the build is unsigned.
+- Tag format: `vX.Y.Z` or `vX.Y.Z-beta.N`, on `main` (a beta may also be on `develop`).
+- The `Release build` workflow attaches the portable ZIP and its `.sha256.txt`,
+  marks beta tags as prerelease and creates the release as a draft.
+- Check that the draft notes include the hand-written notes, the SHA256, the
+  `gh attestation verify` command and the unsigned-executable / Smart App Control notice.
 - Mention that users should make a full SD backup before large operations.
 - Mention that the app does not include games, BIOS, commercial game data or SD images.
 - Mention that the bundled GPL OpenMenu base assets are used only to prepare folder `01`.
+- Publish the draft by hand only after the manual and hardware checks above.
 
 ## After release
 
-- Download and test the uploaded asset.
+- Download the uploaded asset, verify it with `gh attestation verify` and test it.
 - Update screenshots or docs if the UI changed.
 - For public repositories, confirm `main` branch protection is enabled.

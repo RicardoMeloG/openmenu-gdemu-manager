@@ -133,3 +133,25 @@ pending.
 This Sandbox run is automated local evidence for steps 1, 2 and 4 of the
 clean-Windows protocol and the first start; it is not the full manual
 clean-Windows acceptance or the physical SD/Dreamcast gate, which remain pending.
+
+## Executable flow test, local build (2026-11-29)
+
+Local build `2.0.0.dev7` (label `2.0.0.dev7`), Windows 11 Pro 26200, Python
+3.12.10, PySide6 6.11.2, PyInstaller 6.22.3, made with
+`scripts/test_release.ps1 -SkipTests` under Windows PowerShell 5.1. Every check
+ran on the executable extracted from the final ZIP:
+
+- normal start created the portable `data/` folder;
+- `--self-test` passed (version `2.0.0.dev7`, startup and icons true, no errors);
+- `--flow-test` passed all 11 steps on the native Windows Qt backend in 18.8 s,
+  with no network attempt and no unexpected dialog: OpenMenu base setup on an
+  empty folder, GDI and CDI import through the import dialog (truncated GDI
+  rejected), cover choice, save, copies identical to their sources,
+  `OPENMENU.INI` names and product IDs in the rebuilt menu `01`, the cover in
+  `BOX.DAT`/`ICON.DAT` (decodes at 256x256), `GDEMU.ini` unchanged and valid,
+  completed journal and menu backup. The same mode also passed offscreen.
+
+This local ZIP is test evidence only and is not published; the official build
+comes from the `Release build` GitHub workflow. The generated discs do not boot,
+so this is not launch evidence. The clean-Windows manual steps, Smart App Control
+behavior and the physical SD/Dreamcast gate remain pending.

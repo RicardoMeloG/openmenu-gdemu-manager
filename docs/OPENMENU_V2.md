@@ -144,6 +144,7 @@ python scripts/validate_v2.py
 python scripts/validate_v2.py --check-docs
 ./scripts/build_portable.ps1 -Version "2.0.0-dev6"
 ./dist/OpenMenuGDEMUManager-Portable/OpenMenuGDEMUManager.exe --self-test report.json
+./dist/OpenMenuGDEMUManager-Portable/OpenMenuGDEMUManager.exe --flow-test <new empty folder>
 ```
 
 The harness regenerates [validation evidence](V2_VALIDATION.md). Re-run it after
@@ -152,6 +153,13 @@ On Windows it also tests UI flows with the native Qt backend at the system DPI,
 because offscreen measurements alone can miss native layout changes.
 See the [independent audit and corrections](V2_INDEPENDENT_AUDIT.md).
 The self-test verifies native startup and packaged icons without SD/network work.
+The flow test (`app/flow_test.py`) drives the real V2 window and services on
+generated GDI/CDI discs inside its own empty folder: OpenMenu base setup,
+import (rejecting a truncated GDI), cover choice, save, and checks of the copied
+images, rebuilt `OPENMENU.INI`, `BOX.DAT`/`ICON.DAT`, `GDEMU.ini` and the
+transaction journal, with sockets blocked. The official portable is built by
+the `Release build` GitHub workflow, which runs both on the executable from the
+final ZIP; see [the release checklist](RELEASE_CHECKLIST.md).
 Generated artifacts, caches, ROMs, real library inventories and mockup sample
 covers must not be committed. No new third-party dependency was introduced.
 
