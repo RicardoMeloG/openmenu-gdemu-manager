@@ -398,7 +398,8 @@ def test_import_shows_where_the_listed_games_come_from(window,monkeypatch,tmp_pa
     assert dialog.source_label.full_text==catalog.tr('source_chosen_many',path=str(first),count=1) and '{' not in dialog.source_label.full_text
     assert dialog.source_label.toolTip()==f'{first}\n{second}'
     # A long path is shortened in the middle and keeps both ends.
-    dialog.source_label.resize(120,dialog.source_label.height());QTest.qWait(10)
+    # Fix the width: a plain resize() lasts only until the dialog layout runs again.
+    dialog.source_label.setFixedWidth(120);QTest.qWait(10)
     shown=dialog.source_label.text()
     assert '…' in shown and len(shown)<len(dialog.source_label.full_text) and shown.endswith(dialog.source_label.full_text[-3:])
     dialog.reject();set_language('es')
