@@ -50,12 +50,19 @@ This app does not self-replace its executable. That keeps update behavior simple
 
 ## Release checklist
 
+The official ZIP is built by the `Release build` GitHub Actions workflow
+(`.github/workflows/release.yml`), not on a personal PC. Pushing a `vX.Y.Z` or
+`vX.Y.Z-beta.N` tag runs the tests, builds the ZIP, tests the executable from
+it, attests its build provenance and creates a **draft** release with the ZIP
+and `.sha256.txt`. Publish the draft by hand. Users can check the download with
+`gh attestation verify <zip> --repo RicardoMeloG/openmenu-gdemu-manager`.
+The executable is not Authenticode-signed; the notes say so and explain the
+SmartScreen and Smart App Control behavior. Details:
+[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+
 - Run tests on Windows.
-- Build the portable ZIP.
-- Create a GitHub release tagged as `vX.Y.Z`.
-- Attach the portable ZIP to the release.
-- Attach the generated `.sha256.txt` file.
-- Include release notes and any migration warnings.
-- Mark beta builds as prerelease.
+- Add hand-written notes as `docs/RELEASE_NOTES_<tag>.md` and any migration warnings.
+- Push the tag; the workflow attaches the ZIP and `.sha256.txt` and marks beta builds as prerelease.
+- Review and publish the draft release.
 
 Do not include ROMs, BIOS files, game images, SD backups, generated reports, logs, cache folders or private API credentials.

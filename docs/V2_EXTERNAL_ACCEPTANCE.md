@@ -17,6 +17,10 @@ paths, inventories and screenshots private; record only sanitized results public
    exit code and report. Require the expected version, startup/icons true,
    errors empty, and sd_scanned/network_requested false. This is startup evidence
    only; it does not validate imports, providers or storage writes.
+   Then run `OpenMenuGDEMUManager.exe --flow-test <new empty folder>` and record
+   `flow-test-report.json` (`passed` true). It exercises setup, GDI/CDI import,
+   save and menu/DAT rebuild on generated discs in that folder only; it does not
+   replace step 6 with authorized images or the hardware gate.
 5. Manually check setup/collection/detail/import/review/recovery screens at
    100%, 125%, 150% and the intended display scaling. Check all six cover cells,
    pagination, fit/enlarge/compare, keyboard focus and reachable fixed footers.

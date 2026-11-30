@@ -4,6 +4,10 @@ from ..ui.v2.main_window import MainWindowV2
 
 
 def run():
+    if '--flow-test' in sys.argv:
+        from .flow_test import run as flow_test
+        from .flow_test_env import requested_work_dir
+        raise SystemExit(flow_test(requested_work_dir(sys.argv)))
     if '--self-test' in sys.argv:
         from .self_test import run as self_test
         index=sys.argv.index('--self-test')

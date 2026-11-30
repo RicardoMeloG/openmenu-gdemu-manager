@@ -1,0 +1,268 @@
+name: Release build
+
+# Official portable build. A version tag builds, tests, attests and creates a
+# DRAFT GitHub release; a person publishes it by hand. workflow_dispatch runs
+# the same build, tests and attestation on any branch without creating a release.
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      label:
+        description: 'Rehearsal label for the ZIP name (letters, digits, dots, hyphens). Empty: rehearsal-<run number>.'
+        required: false
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: '3.12'
+  PYTHONDONTWRITEBYTECODE: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+
+jobs:
+  tests:
+    name: Test suite (offscreen)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev,build]"
+      - name: Run pytest
+        env:
+          QT_QPA_PLATFORM: offscreen
+          LOCALAPPDATA: ${{ runner.temp }}\localappdata
+          USERPROFILE: ${{ runner.temp }}\profile
+        run: python -m pytest -q -p no:cacheprovider --junitxml="${{ runner.temp }}\junit-offscreen.xml"
+      - name: Keep test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-offscreen
+          path: ${{ runner.temp }}\junit-offscreen.xml
+          if-no-files-found: warn
+          retention-days: 30
+
+  ui-windows:
+    name: V2 flows (real Windows Qt backend)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Describe the runner screen
+        env:
+          QT_QPA_PLATFORM: windows
+        run: python -c "from PySide6.QtWidgets import QApplication; a=QApplication([]); s=a.primaryScreen(); print('screen', s.availableGeometry(), 'DPR', s.devicePixelRatio())"
+      - name: Run V2 UI flows on the Windows backend
+        env:
+          QT_QPA_PLATFORM: windows
+          LOCALAPPDATA: ${{ runner.temp }}\localappdata
+          USERPROFILE: ${{ runner.temp }}\profile
+          # The tests record capture paths relative to the repository, so they must stay inside it.
+          OPENMENU_V2_CAPTURE_DIR: ${{ github.workspace }}\build\v2-validation\visual-windows-ci
+        run: >-
+          python -m pytest tests/test_v2_workflows.py tests/test_v2_dialogs.py tests/test_v2_preparation.py
+          -q -p no:cacheprovider --disable-warnings --junitxml="build/v2-validation/visual-windows-ci/junit-windows.xml"
+      - name: Keep report and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-windows
+          path: |
+            build/v2-validation/visual-windows-ci
+          if-no-files-found: warn
+          retention-days: 30
+
+  build:
+    name: Build and test the portable ZIP
+    needs: [tests, ui-windows]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      zip: ${{ steps.version.outputs.zip }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Choose the version label
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          LABEL: ${{ inputs.label }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if ($env:REF_TYPE -eq 'tag') {
+            if ($env:REF_NAME -notmatch '^v\d+\.\d+\.\d+(-beta\.\d+)?$') { throw "Unexpected tag: $env:REF_NAME" }
+            $version = $env:REF_NAME.Substring(1)
+          } elseif ($env:LABEL) {
+            if ($env:LABEL -notmatch '^[0-9A-Za-z][0-9A-Za-z.-]{0,40}$') { throw "Invalid label: $env:LABEL" }
+            $version = $env:LABEL
+          } else {
+            $version = "rehearsal-$env:RUN_NUMBER"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "zip=OpenMenuGDEMUManager-$version-portable-windows.zip" >> $env:GITHUB_OUTPUT
+          Write-Host "Version label: $version"
+      - name: Install dependencies
+        run: |
+          python -m pip install -e ".[dev,build]"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          python -m pip freeze --exclude-editable | Set-Content -Encoding utf8 dist\build-environment.txt
+          python --version | Add-Content -Encoding utf8 dist\build-environment.txt
+      - name: Build the portable ZIP and test the executable
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          .\scripts\test_release.ps1 -Version $env:VERSION -SkipTests -SkipDependencyInstall
+          -PythonExecutable (Get-Command python).Source
+          -EvidenceDir "dist\release-evidence"
+      - name: Collect release files and evidence
+        env:
+          ZIP: ${{ steps.version.outputs.zip }}
+        run: |
+          New-Item -ItemType Directory release, evidence | Out-Null
+          Copy-Item "dist\$env:ZIP", "dist\$env:ZIP.sha256.txt" release\
+          Copy-Item dist\release-evidence\self-test-report.json, dist\release-evidence\flow-test-report.json, dist\build-environment.txt evidence\
+          Copy-Item dist\release-evidence\flow-test\runtime\*.log evidence\ -ErrorAction SilentlyContinue
+          Get-Content "release\$env:ZIP.sha256.txt"
+          "### Portable ZIP`n`n``$(Get-Content "release\$env:ZIP.sha256.txt")``" >> $env:GITHUB_STEP_SUMMARY
+      - name: Upload the portable ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable
+          path: release
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload executable test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: executable-evidence
+          # On failure the collect step does not run; keep the raw reports and logs too.
+          path: |
+            evidence
+            dist\release-evidence\*.json
+            dist\release-evidence\flow-test\flow-test-report.json
+            dist\release-evidence\flow-test\runtime\*.log
+          if-no-files-found: warn
+          retention-days: 30
+
+  attest:
+    name: Attest build provenance
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      attestation-url: ${{ steps.attest.outputs.attestation-url }}
+    steps:
+      - name: Download the portable ZIP
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: portable
+          path: release
+      - name: Check the ZIP against its SHA256 file
+        working-directory: release
+        env:
+          ZIP: ${{ needs.build.outputs.zip }}
+        run: |
+          expected="$(cut -d' ' -f1 < "$ZIP.sha256.txt" | tr 'A-F' 'a-f')"
+          actual="$(sha256sum "$ZIP" | cut -d' ' -f1)"
+          test "$expected" = "$actual"
+      - name: Attest
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/${{ needs.build.outputs.zip }}
+
+  draft-release:
+    name: Create the draft release
+    if: github.ref_type == 'tag'
+    needs: [build, attest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the tag on main (stable) or on main/develop (beta)
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          commit="$(git rev-list -n 1 "refs/tags/$TAG")"
+          if git merge-base --is-ancestor "$commit" origin/main; then exit 0; fi
+          if [[ "$TAG" == *-beta.* ]] && git merge-base --is-ancestor "$commit" origin/develop; then exit 0; fi
+          echo "::error::$TAG ($commit) is not on main (or develop for a beta)."
+          exit 1
+      - name: Download the portable ZIP
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: portable
+          path: release
+      - name: Write the release notes
+        env:
+          TAG: ${{ github.ref_name }}
+          ZIP: ${{ needs.build.outputs.zip }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ATTESTATION_URL: ${{ needs.attest.outputs.attestation-url }}
+        run: >-
+          python3 scripts/release_notes.py --tag "$TAG" --zip "release/$ZIP" --checksum "release/$ZIP.sha256.txt"
+          --repo "$REPO" --commit "$COMMIT" --run-url "$RUN_URL" --attestation-url "$ATTESTATION_URL"
+          --output "$RUNNER_TEMP/release-notes.md"
+      - name: Create the draft (never published automatically)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          ZIP: ${{ needs.build.outputs.zip }}
+        run: |
+          prerelease=()
+          if [[ "$TAG" == *-beta.* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag "${prerelease[@]}" \
+            --title "OpenMenu GDEMU Manager $TAG" --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "release/$ZIP" "release/$ZIP.sha256.txt"
+          echo "Draft release created for $TAG. Review and publish it by hand." >> "$GITHUB_STEP_SUMMARY"
