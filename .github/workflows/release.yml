@@ -5,11 +5,6 @@ name: Release build
 # the same build, tests and attestation on any branch without creating a release.
 on:
   push:
-    # TEMPORARY: GitHub only accepts workflow_dispatch once this file is on the
-    # default branch, so the first rehearsals run on pushes to this branch.
-    # Remove this branch filter before the PR to develop.
-    branches:
-      - 'ci/release-build'
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
@@ -94,14 +89,13 @@ jobs:
           OPENMENU_V2_CAPTURE_DIR: ${{ github.workspace }}\build\v2-validation\visual-windows-ci
         run: >-
           python -m pytest tests/test_v2_workflows.py tests/test_v2_dialogs.py tests/test_v2_preparation.py
-          -q -p no:cacheprovider --disable-warnings --junitxml="${{ runner.temp }}\junit-windows.xml"
+          -q -p no:cacheprovider --disable-warnings --junitxml="build/v2-validation/visual-windows-ci/junit-windows.xml"
       - name: Keep report and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-windows
           path: |
-            ${{ runner.temp }}\junit-windows.xml
             build/v2-validation/visual-windows-ci
           if-no-files-found: warn
           retention-days: 30
